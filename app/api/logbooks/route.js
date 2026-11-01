@@ -4,10 +4,9 @@ import { NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 
 function getSupabase() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY
-  )
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://zvrxwktoddjiyweyyryb.supabase.co'
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp2cnh3a3RvZGRqaXl3ZXl5cnliIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgzMDAzMTMsImV4cCI6MjEwMzg3NjMxM30.yNiKCSpo-upUDMAv5U_fnztNsopsPsAMM9cCKWjjYEY'
+  return createClient(url, key)
 }
 
 // Helper: camelCase -> snake_case untuk kolom logbook

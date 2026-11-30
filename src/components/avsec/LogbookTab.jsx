@@ -22,9 +22,11 @@ import {
   Settings2,
   RotateCcw,
   AlertCircle,
-  Loader2
+  Loader2,
+  FileText
 } from 'lucide-react';
 import { googleSheetsUrl } from '../../utils/helpers.js';
+import { downloadLogbookPatroliDocx } from '../../utils/exportLogbookDocx.js';
 import LogbookPatroliPrint, {
   NAMA_BULAN,
   getNamaBulan,
@@ -84,6 +86,7 @@ export default function LogbookTab({
   const [isPatroliLoading, setIsPatroliLoading] = useState(false);
   const [patroliError, setPatroliError] = useState('');
   const [isEditMode, setIsEditMode] = useState(false);
+  const [isExportingWord, setIsExportingWord] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
   // Hydrate URL Apps Script dari localStorage di sisi client
@@ -277,6 +280,27 @@ export default function LogbookTab({
     };
     window.addEventListener('afterprint', restoreTitle, { once: true });
     window.print();
+  };
+
+  // Handler Unduh Dokumen Word (.docx) agar user bisa tambah tanda tangan di Microsoft Word
+  const handleDownloadWord = async () => {
+    if (isExportingWord) return;
+    setIsExportingWord(true);
+    try {
+      await downloadLogbookPatroliDocx({
+        dinas,
+        bulan,
+        tahun,
+        rows: filteredRows,
+        keteranganKosong,
+        printMeta
+      });
+    } catch (err) {
+      console.error('Gagal membuat file Word:', err);
+      setPatroliError('Gagal membuat dokumen Word (.docx). Silakan coba lagi.');
+    } finally {
+      setIsExportingWord(false);
+    }
   };
 
   return (
@@ -676,6 +700,22 @@ export default function LogbookTab({
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     {isEditMode ? 'Selesai Edit' : 'Mode Edit'}
+                  </button>
+
+                  {/* Tombol Unduh Word (.docx) */}
+                  <button
+                    type="button"
+                    onClick={handleDownloadWord}
+                    disabled={isExportingWord || isPatroliLoading}
+                    title="Unduh sebagai dokumen Microsoft Word (.docx) untuk menambahkan tanda tangan"
+                    className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer"
+                  >
+                    {isExportingWord ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5" />
+                    )}
+                    Word (.docx)
                   </button>
 
                   {/* Tombol Cetak PDF Resmi */}

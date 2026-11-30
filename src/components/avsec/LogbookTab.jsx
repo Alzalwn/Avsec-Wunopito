@@ -35,10 +35,39 @@ import LogbookPatroliPrint, {
   buildDefaultPrintMeta
 } from './LogbookPatroliPrint.jsx';
 
-const APPS_SCRIPT_STORAGE_KEY = 'avsec_patroli_apps_script_url';
-const DEFAULT_APPS_SCRIPT_PATROLI_URL =
-  process.env.NEXT_PUBLIC_APPS_SCRIPT_PATROLI_URL ||
-  'https://script.google.com/macros/s/AKfycbyx1AileEt_S_Q9uo-48Ee2BZKa-rSXbo0yot-4Ht9A3cTBPdSJIo4msDuOp4PsqO1I/exec';
+const APPS_SCRIPT_STORAGE_PREFIX = 'avsec_apps_script_url_';
+const DEFAULT_APPS_SCRIPT_URLS = {
+  patroli:
+    process.env.NEXT_PUBLIC_APPS_SCRIPT_PATROLI_URL ||
+    'https://script.google.com/macros/s/AKfycbyx1AileEt_S_Q9uo-48Ee2BZKa-rSXbo0yot-4Ht9A3cTBPdSJIo4msDuOp4PsqO1I/exec',
+  penyisiran:
+    process.env.NEXT_PUBLIC_APPS_SCRIPT_PENYISIRAN_URL ||
+    'https://script.google.com/macros/s/AKfycbwISj5kqyUC36InRxCalsoX6uqIvhGT156jrDvHNjA2j9Q7XvC_gwiviv9pg0aasYjF/exec'
+};
+
+function resolveLogbookMode(formObj, selectedFormKey) {
+  const key = String(selectedFormKey || formObj?.id || '').toLowerCase();
+  const title = String(formObj?.title || '').toUpperCase();
+  if (key.includes('penyisiran') || title.includes('PENYISIRAN')) return 'penyisiran';
+  if (key.includes('patroli') || title.includes('PATROLI')) return 'patroli';
+  return key || 'patroli';
+}
+
+function getStoredAppsScriptUrl(mode) {
+  const defaultUrl = DEFAULT_APPS_SCRIPT_URLS[mode] || '';
+  if (typeof window === 'undefined') return defaultUrl;
+  try {
+    const saved = localStorage.getItem(`${APPS_SCRIPT_STORAGE_PREFIX}${mode}`);
+    if (saved) return saved;
+    if (mode === 'patroli') {
+      const legacy = localStorage.getItem('avsec_patroli_apps_script_url');
+      if (legacy) return legacy;
+    }
+  } catch {
+    // Abaikan jika localStorage tidak tersedia
+  }
+  return defaultUrl;
+}
 
 export default function LogbookTab({
   logbookMainTab,
@@ -64,9 +93,23 @@ export default function LogbookTab({
   const [tahun, setTahun] = useState(currentYear);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Konfigurasi URL Google Apps Script
-  const [appsScriptUrl, setAppsScriptUrl] = useState(DEFAULT_APPS_SCRIPT_PATROLI_URL);
-  const [urlInput, setUrlInput] = useState(DEFAULT_APPS_SCRIPT_PATROLI_URL);
+  const currentFormObj = activeFormObj || logbookCategories.find(c => c.id === selectedFormKey) || logbookCategories[0] || {
+    id: 'default',
+    title: 'LOGBOOK AVSEC',
+    url: '',
+    nativeUrl: '',
+    sheetsUrl: googleSheetsUrl
+  };
+
+  const logbookMode = useMemo(
+    () => resolveLogbookMode(currentFormObj, selectedFormKey),
+    [currentFormObj, selectedFormKey]
+  );
+  const isPenyisiran = logbookMode === 'penyisiran';
+
+  // Konfigurasi URL Google Apps Script sesuai kategori logbook aktif
+  const [appsScriptUrl, setAppsScriptUrl] = useState(() => DEFAULT_APPS_SCRIPT_URLS.patroli);
+  const [urlInput, setUrlInput] = useState(() => DEFAULT_APPS_SCRIPT_URLS.patroli);
   const [showUrlConfig, setShowUrlConfig] = useState(false);
   const [urlSavedNotice, setUrlSavedNotice] = useState(false);
 
@@ -79,7 +122,7 @@ export default function LogbookTab({
   const [editableRows, setEditableRows] = useState([]);
   const [keteranganKosong, setKeteranganKosong] = useState('');
   const [printMeta, setPrintMeta] = useState(() =>
-    buildDefaultPrintMeta('PAGI', now.getMonth() + 1, currentYear, getJumlahHariBulan(currentYear, now.getMonth() + 1))
+    buildDefaultPrintMeta('PAGI', now.getMonth() + 1, currentYear, getJumlahHariBulan(currentYear, now.getMonth() + 1), 'patroli')
   );
 
   // State Loading, Error, & Mode Edit Sebelum Cetak
@@ -89,28 +132,15 @@ export default function LogbookTab({
   const [isExportingWord, setIsExportingWord] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
-  // Hydrate URL Apps Script dari localStorage di sisi client
+  // Sinkronkan URL Apps Script & reset mode edit saat berpindah jenis logbook
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(APPS_SCRIPT_STORAGE_KEY);
-      if (saved) {
-        setAppsScriptUrl(saved);
-        setUrlInput(saved);
-      } else if (!DEFAULT_APPS_SCRIPT_PATROLI_URL) {
-        setShowUrlConfig(true);
-      }
-    } catch {
-      // Abaikan jika localStorage tidak tersedia
-    }
-  }, []);
-
-  const currentFormObj = activeFormObj || logbookCategories.find(c => c.id === selectedFormKey) || logbookCategories[0] || {
-    id: 'default',
-    title: 'LOGBOOK AVSEC',
-    url: '',
-    nativeUrl: '',
-    sheetsUrl: googleSheetsUrl
-  };
+    const resolved = getStoredAppsScriptUrl(logbookMode);
+    setAppsScriptUrl(resolved);
+    setUrlInput(resolved);
+    setShowUrlConfig(!resolved);
+    setIsEditMode(false);
+    setPatroliError('');
+  }, [logbookMode]);
 
   const yearOptions = useMemo(() => {
     const years = [];
@@ -120,16 +150,16 @@ export default function LogbookTab({
     return years;
   }, [currentYear]);
 
-  const applyFetchedData = useCallback((data, targetDinas, targetBulan, targetTahun) => {
+  const applyFetchedData = useCallback((data, targetMode, targetDinas, targetBulan, targetTahun) => {
     const jumlahHari = Number(data?.jumlahHari) || getJumlahHariBulan(targetTahun, targetBulan);
     const tanggalKosong = Array.isArray(data?.tanggalKosong) ? data.tanggalKosong : [];
     const incomingRows = Array.isArray(data?.rows) ? data.rows : [];
 
     const mappedRows = incomingRows.map((row, idx) => ({
-      _localId: `row-${targetTahun}-${targetBulan}-${targetDinas}-${idx}-${Date.now()}`,
+      _localId: `row-${targetMode}-${targetTahun}-${targetBulan}-${targetDinas}-${idx}-${Date.now()}`,
       tanggal: String(row.tanggal || ''),
       jam: String(row.jam || ''),
-      shift: String(row.shift || targetDinas),
+      shift: String(row.shift || (targetMode === 'penyisiran' ? 'PENYISIRAN' : targetDinas)),
       nama: String(row.nama || ''),
       tugas: String(row.tugas || ''),
       link: String(row.link || ''),
@@ -138,11 +168,11 @@ export default function LogbookTab({
 
     setRawApiData({ jumlahHari, tanggalKosong, rows: mappedRows });
     setEditableRows(mappedRows);
-    setKeteranganKosong(buildDefaultKeteranganKosong(tanggalKosong, mappedRows.length));
-    setPrintMeta(buildDefaultPrintMeta(targetDinas, targetBulan, targetTahun, jumlahHari));
+    setKeteranganKosong(buildDefaultKeteranganKosong(tanggalKosong, mappedRows.length, targetMode));
+    setPrintMeta(buildDefaultPrintMeta(targetDinas, targetBulan, targetTahun, jumlahHari, targetMode));
   }, []);
 
-  // Fetch otomatis ke Google Apps Script setiap filter atau URL berubah
+  // Fetch otomatis ke Google Apps Script setiap filter, kategori, atau URL berubah
   useEffect(() => {
     if (logbookMainTab !== 'rekap') return;
 
@@ -152,7 +182,7 @@ export default function LogbookTab({
       setRawApiData({ jumlahHari: fallbackDays, tanggalKosong: [], rows: [] });
       setEditableRows([]);
       setKeteranganKosong('');
-      setPrintMeta(buildDefaultPrintMeta(dinas, bulan, tahun, fallbackDays));
+      setPrintMeta(buildDefaultPrintMeta(dinas, bulan, tahun, fallbackDays, logbookMode));
       setPatroliError('');
       return;
     }
@@ -164,7 +194,8 @@ export default function LogbookTab({
 
     const controller = new AbortController();
     const separator = cleanUrl.includes('?') ? '&' : '?';
-    const requestUrl = `${cleanUrl}${separator}bulan=${encodeURIComponent(bulan)}&tahun=${encodeURIComponent(tahun)}&dinas=${encodeURIComponent(dinas)}`;
+    const dinasParam = isPenyisiran ? '' : `&dinas=${encodeURIComponent(dinas)}`;
+    const requestUrl = `${cleanUrl}${separator}bulan=${encodeURIComponent(bulan)}&tahun=${encodeURIComponent(tahun)}${dinasParam}`;
 
     setIsPatroliLoading(true);
     setPatroliError('');
@@ -184,16 +215,16 @@ export default function LogbookTab({
         if (json?.status === 'error') {
           throw new Error(json.message || 'Apps Script mengembalikan status error.');
         }
-        applyFetchedData(json, dinas, bulan, tahun);
+        applyFetchedData(json, logbookMode, dinas, bulan, tahun);
       })
       .catch((err) => {
         if (err.name === 'AbortError') return;
-        console.error('Gagal memuat data Logbook Patroli:', err);
+        console.error(`Gagal memuat data ${currentFormObj.title}:`, err);
         setPatroliError(err.message || 'Gagal memuat data dari Google Sheets. Pastikan Web App URL sudah di-deploy dengan akses "Anyone".');
         const fallbackDays = getJumlahHariBulan(tahun, bulan);
         setEditableRows([]);
         setKeteranganKosong('');
-        setPrintMeta(buildDefaultPrintMeta(dinas, bulan, tahun, fallbackDays));
+        setPrintMeta(buildDefaultPrintMeta(dinas, bulan, tahun, fallbackDays, logbookMode));
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -202,17 +233,18 @@ export default function LogbookTab({
       });
 
     return () => controller.abort();
-  }, [appsScriptUrl, bulan, tahun, dinas, logbookMainTab, refreshTick, applyFetchedData]);
+  }, [appsScriptUrl, bulan, tahun, dinas, logbookMode, isPenyisiran, currentFormObj.title, logbookMainTab, refreshTick, applyFetchedData]);
 
   const handleSaveAppsScriptUrl = (e) => {
     e.preventDefault();
     const trimmed = urlInput.trim();
     setAppsScriptUrl(trimmed);
     try {
+      const storageKey = `${APPS_SCRIPT_STORAGE_PREFIX}${logbookMode}`;
       if (trimmed) {
-        localStorage.setItem(APPS_SCRIPT_STORAGE_KEY, trimmed);
+        localStorage.setItem(storageKey, trimmed);
       } else {
-        localStorage.removeItem(APPS_SCRIPT_STORAGE_KEY);
+        localStorage.removeItem(storageKey);
       }
     } catch {
       // Abaikan jika storage penuh/diblokir
@@ -265,15 +297,17 @@ export default function LogbookTab({
 
   const handleResetEdits = () => {
     setEditableRows(rawApiData.rows.map((r) => ({ ...r })));
-    setKeteranganKosong(buildDefaultKeteranganKosong(rawApiData.tanggalKosong, rawApiData.rows.length));
-    setPrintMeta(buildDefaultPrintMeta(dinas, bulan, tahun, rawApiData.jumlahHari));
+    setKeteranganKosong(buildDefaultKeteranganKosong(rawApiData.tanggalKosong, rawApiData.rows.length, logbookMode));
+    setPrintMeta(buildDefaultPrintMeta(dinas, bulan, tahun, rawApiData.jumlahHari, logbookMode));
   };
 
   // Handler Cetak PDF Resmi AVSEC
   const handlePrintPdf = () => {
     const prevTitle = document.title;
     const namaBulanKapital = getNamaBulan(bulan).toUpperCase();
-    document.title = `LOGBOOK DINAS ${dinas} ${namaBulanKapital} ${tahun}`;
+    document.title = isPenyisiran
+      ? `LOGBOOK PENYISIRAN AVSEC ${namaBulanKapital} ${tahun}`
+      : `LOGBOOK DINAS ${dinas} ${namaBulanKapital} ${tahun}`;
 
     const restoreTitle = () => {
       document.title = prevTitle;
@@ -288,6 +322,7 @@ export default function LogbookTab({
     setIsExportingWord(true);
     try {
       await downloadLogbookPatroliDocx({
+        mode: logbookMode,
         dinas,
         bulan,
         tahun,
@@ -606,7 +641,11 @@ export default function LogbookTab({
                     )}
                   </h4>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    LOGBOOK DINAS {dinas} — {getNamaBulan(bulan).toUpperCase()} {tahun} (Data Real-Time Google Sheets)
+                    {isPenyisiran
+                      ? `LOGBOOK PENYISIRAN AVSEC — ${getNamaBulan(bulan).toUpperCase()} ${tahun} (Data Real-Time Google Sheets)`
+                      : logbookMode === 'patroli'
+                      ? `LOGBOOK DINAS ${dinas} — ${getNamaBulan(bulan).toUpperCase()} ${tahun} (Data Real-Time Google Sheets)`
+                      : `${currentFormObj.title} — ${getNamaBulan(bulan).toUpperCase()} ${tahun}`}
                   </p>
                 </div>
 
@@ -623,17 +662,19 @@ export default function LogbookTab({
                     />
                   </div>
 
-                  {/* Filter 1: Dinas / Shift */}
-                  <select
-                    value={dinas}
-                    onChange={(e) => setDinas(e.target.value)}
-                    aria-label="Filter Dinas"
-                    className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-                  >
-                    <option value="PAGI">Dinas: PAGI</option>
-                    <option value="SIANG">Dinas: SIANG</option>
-                    <option value="MALAM">Dinas: MALAM</option>
-                  </select>
+                  {/* Filter 1: Dinas / Shift (khusus Logbook Patroli / non-Penyisiran) */}
+                  {!isPenyisiran && (
+                    <select
+                      value={dinas}
+                      onChange={(e) => setDinas(e.target.value)}
+                      aria-label="Filter Dinas"
+                      className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="PAGI">Dinas: PAGI</option>
+                      <option value="SIANG">Dinas: SIANG</option>
+                      <option value="MALAM">Dinas: MALAM</option>
+                    </select>
+                  )}
 
                   {/* Filter 2: Bulan */}
                   <select
@@ -736,7 +777,7 @@ export default function LogbookTab({
                   className="px-4 py-3 bg-slate-100/90 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center gap-2 text-xs"
                 >
                   <label className="font-bold text-slate-700 shrink-0">
-                    URL Apps Script Patroli:
+                    URL Apps Script ({currentFormObj.title}):
                   </label>
                   <input
                     type="url"
@@ -795,13 +836,17 @@ export default function LogbookTab({
                   <thead>
                     <tr className="bg-slate-100 text-slate-600 uppercase tracking-wider font-bold border-b border-slate-200">
                       <th className="p-3.5 whitespace-nowrap">TANGGAL/JAM</th>
-                      <th className="p-3.5 whitespace-nowrap">SHIFT</th>
+                      {!isPenyisiran && <th className="p-3.5 whitespace-nowrap">SHIFT</th>}
                       <th className="p-3.5">NAMA PERSONEL</th>
-                      <th className="p-3.5">AREA &amp; PELAKSANAAN TUGAS</th>
+                      <th className="p-3.5">
+                        {isPenyisiran ? 'TUGAS' : 'AREA & PELAKSANAAN TUGAS'}
+                      </th>
                       <th className="p-3.5">LINK DOKUMENTASI</th>
                       {isEditMode && (
                         <>
-                          <th className="p-3.5 whitespace-nowrap">JAM MASUK &amp; PULANG</th>
+                          {!isPenyisiran && (
+                            <th className="p-3.5 whitespace-nowrap">JAM MASUK &amp; PULANG</th>
+                          )}
                           <th className="p-3.5 text-center whitespace-nowrap">HAPUS</th>
                         </>
                       )}
@@ -810,23 +855,35 @@ export default function LogbookTab({
                   <tbody className="divide-y divide-slate-100 text-slate-700">
                     {isPatroliLoading ? (
                       <tr>
-                        <td colSpan={isEditMode ? 7 : 5} className="p-10 text-center text-slate-500">
+                        <td colSpan={isPenyisiran ? (isEditMode ? 5 : 4) : (isEditMode ? 7 : 5)} className="p-10 text-center text-slate-500">
                           <div className="flex flex-col items-center justify-center gap-2">
                             <Loader2 className="w-6 h-6 text-blue-600 animate-spin" />
-                            <span className="font-semibold">Mengambil data logbook {dinas} ({getNamaBulan(bulan)} {tahun}) dari Google Sheets...</span>
+                            <span className="font-semibold">
+                              Mengambil data {currentFormObj.title} ({getNamaBulan(bulan)} {tahun}) dari Google Sheets...
+                            </span>
                           </div>
                         </td>
                       </tr>
                     ) : !appsScriptUrl ? (
                       <tr>
-                        <td colSpan={isEditMode ? 7 : 5} className="p-8 text-center text-slate-500">
-                          Tempel <strong>URL Web App Google Apps Script</strong> pada kolom <em>API URL</em> di atas, lalu klik <strong>Simpan &amp; Muat Data</strong> untuk menampilkan data real-time dari Google Sheets.
+                        <td colSpan={isPenyisiran ? (isEditMode ? 5 : 4) : (isEditMode ? 7 : 5)} className="p-8 text-center text-slate-500">
+                          {logbookMode !== 'patroli' && logbookMode !== 'penyisiran' ? (
+                            <>
+                              Pilih <strong>LOGBOOK PATROLI AVSEC</strong> atau <strong>LOGBOOK PENYISIRAN AVSEC</strong> di atas untuk melihat rekap otomatis, atau tempel URL Web App Apps Script untuk <strong>{currentFormObj.title}</strong> pada kolom <em>API URL</em> di atas.
+                            </>
+                          ) : (
+                            <>
+                              Tempel <strong>URL Web App Google Apps Script</strong> pada kolom <em>API URL</em> di atas, lalu klik <strong>Simpan &amp; Muat Data</strong> untuk menampilkan data real-time dari Google Sheets.
+                            </>
+                          )}
                         </td>
                       </tr>
                     ) : filteredRows.length === 0 ? (
                       <tr>
-                        <td colSpan={isEditMode ? 7 : 5} className="p-8 text-center text-slate-400">
-                          Tidak ada data pelaporan LogBook untuk Dinas {dinas} pada bulan {getNamaBulan(bulan)} {tahun}.
+                        <td colSpan={isPenyisiran ? (isEditMode ? 5 : 4) : (isEditMode ? 7 : 5)} className="p-8 text-center text-slate-400">
+                          {isPenyisiran
+                            ? `Tidak ada data pelaporan LogBook Penyisiran pada bulan ${getNamaBulan(bulan)} ${tahun}.`
+                            : `Tidak ada data pelaporan LogBook untuk Dinas ${dinas} pada bulan ${getNamaBulan(bulan)} ${tahun}.`}
                         </td>
                       </tr>
                     ) : (
@@ -837,19 +894,21 @@ export default function LogbookTab({
                             {row.jam && <div className="text-[11px] text-slate-500">{row.jam}</div>}
                           </td>
 
-                          <td className="p-3.5 whitespace-nowrap">
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                                row.shift === 'PAGI'
-                                  ? 'bg-sky-100 text-sky-700'
-                                  : row.shift === 'SIANG'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-indigo-100 text-indigo-800'
-                              }`}
-                            >
-                              {row.shift}
-                            </span>
-                          </td>
+                          {!isPenyisiran && (
+                            <td className="p-3.5 whitespace-nowrap">
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                                  row.shift === 'PAGI'
+                                    ? 'bg-sky-100 text-sky-700'
+                                    : row.shift === 'SIANG'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-indigo-100 text-indigo-800'
+                                }`}
+                              >
+                                {row.shift}
+                              </span>
+                            </td>
+                          )}
 
                           <td className="p-3.5 min-w-[180px]">
                             {isEditMode ? (
@@ -905,14 +964,16 @@ export default function LogbookTab({
 
                           {isEditMode && (
                             <>
-                              <td className="p-3.5 min-w-[140px]">
-                                <input
-                                  type="text"
-                                  value={row.jamDinas}
-                                  onChange={(e) => handleUpdateRowField(row._localId, 'jamDinas', e.target.value)}
-                                  className="w-full p-2 bg-white border border-amber-300 rounded-lg text-xs text-center text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                                />
-                              </td>
+                              {!isPenyisiran && (
+                                <td className="p-3.5 min-w-[140px]">
+                                  <input
+                                    type="text"
+                                    value={row.jamDinas}
+                                    onChange={(e) => handleUpdateRowField(row._localId, 'jamDinas', e.target.value)}
+                                    className="w-full p-2 bg-white border border-amber-300 rounded-lg text-xs text-center text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                                  />
+                                </td>
+                              )}
                               <td className="p-3.5 text-center">
                                 <button
                                   type="button"
@@ -1018,7 +1079,11 @@ export default function LogbookTab({
                 ) : (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
                     <div className="italic">
-                      {keteranganKosong ? keteranganKosong : 'Semua tanggal pada periode ini memiliki pelaporan atau belum ada data.'}
+                      {keteranganKosong
+                        ? keteranganKosong
+                        : isPenyisiran
+                        ? 'Format resmi 4 kolom LOGBOOK PENYISIRAN AVSEC siap cetak / unduh Word.'
+                        : 'Semua tanggal pada periode ini memiliki pelaporan atau belum ada data.'}
                     </div>
                     <div className="text-[11px] text-slate-500 shrink-0">
                       Pejabat Cetak: <strong>{printMeta.supervisorNama}</strong> &amp; <strong>{printMeta.danruNama}</strong> ({printMeta.tanggalCetak})
@@ -1032,6 +1097,7 @@ export default function LogbookTab({
 
           {/* AREA KHUSUS CETAK PDF RESMI A4 PORTRAIT */}
           <LogbookPatroliPrint
+            mode={logbookMode}
             dinas={dinas}
             bulan={bulan}
             tahun={tahun}

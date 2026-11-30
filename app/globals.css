@@ -50,3 +50,19 @@
   animation: shimmer 1.5s infinite linear;
 }
 
+/* Official AVSEC Logbook A4 Portrait Print Styles */
+@page {
+  size: A4 portrait;
+  margin: 12mm 10mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+

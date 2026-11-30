@@ -800,10 +800,12 @@ export default function AvsecPortal() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800">
+    <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800 print:bg-white print:min-h-0">
 
       {/* Toast Notification */}
-      <NotificationToast notification={notification} />
+      <div className="print:hidden">
+        <NotificationToast notification={notification} />
+      </div>
 
       {/* Top Header Navbar */}
       <Navbar
@@ -815,7 +817,7 @@ export default function AvsecPortal() {
       />
 
       {/* Main Workspace Layout */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 flex flex-col lg:flex-row gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 flex flex-col lg:flex-row gap-8 print:block print:max-w-none print:p-0 print:m-0">
 
         {/* Sidebar Menu */}
         <Sidebar

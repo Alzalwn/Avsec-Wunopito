@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import React from 'react';
 import { LayoutDashboard, FileText, BookOpen, Megaphone, Users, Settings, Lock, LogOut } from 'lucide-react';
 
@@ -26,7 +26,7 @@ export default function Sidebar({
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0">
+      <aside className="hidden lg:block w-64 shrink-0 print:hidden">
         <div className="sticky top-24 bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs space-y-1.5">
           <div className="px-3 py-2 text-[10px] font-black uppercase text-slate-400 tracking-wider">
             Menu Utama Portal
@@ -63,7 +63,7 @@ export default function Sidebar({
 
       {/* Mobile Drawer Navigation */}
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden bg-slate-950/60 backdrop-blur-xs flex flex-col justify-end">
+        <div className="fixed inset-0 z-40 lg:hidden bg-slate-950/60 backdrop-blur-xs flex flex-col justify-end print:hidden">
           <div className="bg-white rounded-t-3xl p-6 space-y-3 animate-in slide-in-from-bottom duration-300 max-h-[80vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-2">
               <span className="font-extrabold text-sm text-slate-900">Navigasi Menu AVSEC</span>

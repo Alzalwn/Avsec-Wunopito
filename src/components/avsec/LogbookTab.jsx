@@ -34,7 +34,9 @@ import LogbookPatroliPrint, {
 } from './LogbookPatroliPrint.jsx';
 
 const APPS_SCRIPT_STORAGE_KEY = 'avsec_patroli_apps_script_url';
-const DEFAULT_APPS_SCRIPT_PATROLI_URL = process.env.NEXT_PUBLIC_APPS_SCRIPT_PATROLI_URL || '';
+const DEFAULT_APPS_SCRIPT_PATROLI_URL =
+  process.env.NEXT_PUBLIC_APPS_SCRIPT_PATROLI_URL ||
+  'https://script.google.com/macros/s/AKfycbyx1AileEt_S_Q9uo-48Ee2BZKa-rSXbo0yot-4Ht9A3cTBPdSJIo4msDuOp4PsqO1I/exec';
 
 export default function LogbookTab({
   logbookMainTab,
